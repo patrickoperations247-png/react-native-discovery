@@ -10,6 +10,7 @@
     .\scripts\docsbot.ps1 serve --host 0.0.0.0 --port 8000
 #>
 $ErrorActionPreference = 'Stop'
+Set-StrictMode -Version 2
 $Root = Split-Path -Parent $PSScriptRoot
 $OnWindows = ($PSVersionTable.PSEdition -eq 'Desktop') -or $IsWindows
 if ($OnWindows) { $exe = Join-Path $Root '.venv\Scripts\docsbot.exe' } else { $exe = Join-Path $Root '.venv/bin/docsbot' }

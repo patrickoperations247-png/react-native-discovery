@@ -24,7 +24,7 @@ documents, questions, the AI model and the database never leave your network.
 |---|---|---|
 | Server | 16 GB RAM, 4+ CPU cores | 32–64 GB RAM |
 | GPU (for fast answers) | 8 GB VRAM (8B model) | 16–24 GB VRAM (14B–32B model) |
-| Software | Python 3.11+, PostgreSQL 16 + pgvector | |
+| Software | Python 3.13 or 3.14, PostgreSQL 18 + pgvector 0.8 | |
 
 Without a GPU it works on CPU, but expect answers to take tens of seconds.
 
@@ -35,9 +35,9 @@ Windows PowerShell 5.1 and PowerShell 7 (tested on 7.4). If scripts are blocked,
 `Set-ExecutionPolicy -Scope CurrentUser RemoteSigned` once.
 
 1. **Install the prerequisites** (needs internet once; afterwards everything runs offline):
-   - Python 3.11+ from python.org (tick "Add to PATH").
-   - PostgreSQL 16 with **pgvector**. On Windows, pgvector is easiest via Docker Desktop
-     (`docker run -d --name docsbot-db -e POSTGRES_USER=docsbot -e POSTGRES_PASSWORD=<pick one> -e POSTGRES_DB=docsbot -p 127.0.0.1:5432:5432 -v docsbot-pg:/var/lib/postgresql/data pgvector/pgvector:pg16`)
+   - Python 3.13 or 3.14 from python.org (tick "Add to PATH").
+   - PostgreSQL 18 with **pgvector**. On Windows, pgvector is easiest via Docker Desktop
+     (`docker run -d --name docsbot-db -e POSTGRES_USER=docsbot -e POSTGRES_PASSWORD=<pick one> -e POSTGRES_DB=docsbot -p 127.0.0.1:5432:5432 -v docsbot-pg:/var/lib/postgresql pgvector/pgvector:0.8.7-pg18`)
      or WSL. Building it natively is described in the pgvector README.
    - A model runner: **llama.cpp** (download the release zip for your GPU and unzip it,
      e.g. to `C:\llama.cpp`), or **Ollama**.
@@ -48,6 +48,10 @@ Windows PowerShell 5.1 and PowerShell 7 (tested on 7.4). If scripts are blocked,
    .\scripts\setup.ps1
    notepad docsbot.env   # set the database password in DOCSBOT_DATABASE_URL
    ```
+   **No internet on the server?** On any connected PC run
+   `.\scripts\build-wheelhouse.ps1` (add `-PythonVersion 3.14` if the server uses 3.14),
+   copy the `wheels` folder over, then run `.\scripts\setup.ps1 -Wheelhouse D:\wheels`.
+   Exact versions come from `constraints.txt`, so every install is identical.
 
 3. **Start the models** (llama.cpp). This writes the right settings into `docsbot.env`:
    ```powershell
@@ -109,7 +113,7 @@ cp docsbot.env.example docsbot.env
 echo "POSTGRES_PASSWORD=$(openssl rand -hex 16)" > .env
 docker compose up -d
 # one time, while the server still has internet: fetch the models into the volume
-docker run --rm -d --name ollama-setup -v docsbot-ollama:/root/.ollama ollama/ollama:0.5.7
+docker run --rm -d --name ollama-setup -v docsbot-ollama:/root/.ollama ollama/ollama:0.40.16
 docker exec ollama-setup ollama pull llama3.1:8b
 docker exec ollama-setup ollama pull nomic-embed-text
 docker rm -f ollama-setup
@@ -131,6 +135,7 @@ an internal Docker network with no internet access.
 | Also forget deleted files | add `--prune` |
 | Change who can see a folder | re-run `ingest` with the new `--groups` |
 | Ask from the command line | `docsbot ask --as NAME "question"` |
+| Delete old audit entries | `docsbot purge-audit --older-than-days 730` |
 
 On Windows, prefix each with `.\scripts\docsbot.ps1` instead of `docsbot`. Supported
 files are `.pdf`, `.docx`, `.md` and `.txt`. Scanned PDFs without a text layer are
@@ -158,13 +163,28 @@ reported as skipped (OCR them first).
 - Documents are trusted input: text inside a document can steer the model's wording,
   but it can never widen which documents a user can see.
 
+## Keeping it healthy for years
+
+| Component | Pinned to | Supported until |
+|---|---|---|
+| Python | 3.14 (Docker), 3.13 or 3.14 (Windows) | Oct 2030 (3.14), Oct 2029 (3.13) |
+| PostgreSQL + pgvector | 18 + 0.8.7 | Nov 2030 |
+| Python packages | exact versions in `constraints.txt` | regenerate yearly, then run the checks |
+
+Once a year: regenerate `constraints.txt` (command at its top), bump the image tags in
+`docker-compose.yml`, run the checks below, and set a retention policy with
+`purge-audit` (e.g. a monthly scheduled task). Moving to a new PostgreSQL major version
+needs `pg_upgrade` or a dump and restore.
+
 ## Development
 
 ```bash
-python -m venv .venv && .venv/bin/pip install -e '.[dev]'
-.venv/bin/pytest
+python -m venv .venv && .venv/bin/pip install -c constraints.txt -e '.[dev]'
+.venv/bin/ruff check docsbot tests && .venv/bin/mypy docsbot
+DOCSBOT_TEST_REQUIRE_DB=1 .venv/bin/pytest
 ```
 Database tests use `DOCSBOT_TEST_DATABASE_URL`
-(default `postgresql://docsbot:docsbot@localhost/docsbot_test`) and skip if it's
-unreachable. The PowerShell end-to-end test runs when `pwsh` is installed and uses a
+(default `postgresql://docsbot:docsbot@localhost/docsbot_test`). They skip if it's
+unreachable unless `DOCSBOT_TEST_REQUIRE_DB=1` is set, which turns a skip into a failure.
+Any warning fails the suite, so library deprecations show up years before they break. The PowerShell end-to-end test runs when `pwsh` is installed and uses a
 stand-in for llama.cpp, so no model download is needed.

@@ -8,13 +8,13 @@ name: docsbot
 
 services:
   db:
-    image: pgvector/pgvector:pg16
+    image: pgvector/pgvector:0.8.7-pg18
     environment:
       POSTGRES_USER: docsbot
       POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?set POSTGRES_PASSWORD in .env}
       POSTGRES_DB: docsbot
     volumes:
-      - pgdata:/var/lib/postgresql/data
+      - pgdata:/var/lib/postgresql   # PostgreSQL 18+ images keep data under this path
     networks: [backend]
     restart: unless-stopped
     healthcheck:
@@ -23,7 +23,7 @@ services:
       retries: 20
 
   ollama:
-    image: ollama/ollama:0.5.7
+    image: ollama/ollama:0.40.16
     volumes:
       - ollama:/root/.ollama
     networks: [backend]

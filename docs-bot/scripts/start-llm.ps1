@@ -36,6 +36,7 @@ param(
 )
 
 $ErrorActionPreference = 'Stop'
+Set-StrictMode -Version 2
 $Root = Split-Path -Parent $PSScriptRoot
 $OnWindows = ($PSVersionTable.PSEdition -eq 'Desktop') -or $IsWindows
 if (-not $LogDir) { $LogDir = Join-Path $Root 'logs' }

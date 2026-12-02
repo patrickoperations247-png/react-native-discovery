@@ -5,12 +5,15 @@
 .EXAMPLE
     .\scripts\setup.ps1            # install, then edit docsbot.env
     .\scripts\setup.ps1 -InitDb    # also create the database tables
+    .\scripts\setup.ps1 -Wheelhouse D:\docsbot-wheels   # install with no internet
 #>
 [CmdletBinding()]
 param(
     [string]$Python,
+    [string]$Wheelhouse,   # folder made by build-wheelhouse.ps1, for offline installs
     [switch]$InitDb
 )
+Set-StrictMode -Version 2   # an undefined variable is an error, not a silent $null
 
 $ErrorActionPreference = 'Stop'
 $Root = Split-Path -Parent $PSScriptRoot
@@ -38,7 +41,12 @@ if (-not (Test-Path -LiteralPath $venvPython)) {
     if ($LASTEXITCODE -ne 0) { throw 'Could not create the virtual environment.' }
 }
 Write-Host 'Installing docsbot and its dependencies'
-& $venvPython -m pip install --quiet --disable-pip-version-check -e $Root
+$pipArgs = @('install', '--quiet', '--disable-pip-version-check', '-c', (Join-Path $Root 'constraints.txt'))
+if ($Wheelhouse) {
+    if (-not (Test-Path -LiteralPath $Wheelhouse -PathType Container)) { throw "Wheelhouse folder not found: $Wheelhouse" }
+    $pipArgs += @('--no-index', '--find-links', $Wheelhouse)   # never contact the internet
+}
+& $venvPython -m pip @pipArgs -e $Root
 if ($LASTEXITCODE -ne 0) { throw 'Installing dependencies failed (see the pip output above).' }
 
 $envFile = Join-Path $Root 'docsbot.env'

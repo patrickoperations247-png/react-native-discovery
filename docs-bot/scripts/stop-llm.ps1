@@ -6,6 +6,7 @@
 param([string]$LogDir)
 
 $ErrorActionPreference = 'Stop'
+Set-StrictMode -Version 2
 if (-not $LogDir) { $LogDir = Join-Path (Split-Path -Parent $PSScriptRoot) 'logs' }
 $pidFile = Join-Path $LogDir 'llm.pids'
 if (-not (Test-Path -LiteralPath $pidFile)) {
