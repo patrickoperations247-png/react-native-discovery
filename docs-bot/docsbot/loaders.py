@@ -1,7 +1,7 @@
 """Extract plain text from supported document files."""
 
+from collections.abc import Iterator
 from pathlib import Path
-from typing import Iterator
 
 import docx
 from pypdf import PdfReader
@@ -21,7 +21,7 @@ def load_text(path: Path) -> str:
         reader = PdfReader(path)
         return "\n\n".join((page.extract_text() or "") for page in reader.pages)
     if suffix == ".docx":
-        return "\n\n".join(p.text for p in docx.Document(path).paragraphs if p.text)
+        return "\n\n".join(p.text for p in docx.Document(str(path)).paragraphs if p.text)
     raise UnsupportedFileType(f"{path.name}: unsupported file type {suffix!r}")
 
 

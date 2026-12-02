@@ -7,7 +7,7 @@ import pytest
 
 sys.path.insert(0, str(pathlib.Path(__file__).parent))
 
-from helpers import FakeLLM  # noqa: E402
+from helpers import FakeLLM
 
 TEST_DB_URL = os.environ.get(
     "DOCSBOT_TEST_DATABASE_URL", "postgresql://docsbot:docsbot@localhost/docsbot_test"
@@ -23,6 +23,8 @@ def db():
     try:
         conn = dbmod.connect(TEST_DB_URL)
     except psycopg.OperationalError as exc:
+        if os.environ.get("DOCSBOT_TEST_REQUIRE_DB"):
+            pytest.fail(f"test database unavailable: {exc}")
         pytest.skip(f"test database unavailable: {exc}")
     conn.execute(
         "DROP TABLE IF EXISTS audit_log, chunks, documents, users CASCADE"

@@ -2,8 +2,8 @@
 
 import os
 from dataclasses import dataclass
+from collections.abc import Mapping
 from pathlib import Path
-from typing import Mapping
 
 
 def _bool(value: str) -> bool:
@@ -16,8 +16,8 @@ def load_env_file(path: Path) -> dict[str, str]:
     if not path.is_file():
         return {}
     values = {}
-    for line in path.read_text(encoding="utf-8-sig").splitlines():
-        line = line.strip()
+    for raw in path.read_text(encoding="utf-8-sig").splitlines():
+        line = raw.strip()
         if not line or line.startswith("#") or "=" not in line:
             continue
         key, _, value = line.partition("=")
@@ -56,16 +56,15 @@ class Settings:
         url = env.get("DOCSBOT_DATABASE_URL")
         if not url:
             raise ValueError("DOCSBOT_DATABASE_URL is not set")
-        d = cls.__dataclass_fields__
         return cls(
             database_url=url,
-            llm_base_url=env.get("DOCSBOT_LLM_BASE_URL", d["llm_base_url"].default),
-            chat_model=env.get("DOCSBOT_CHAT_MODEL", d["chat_model"].default),
-            embed_model=env.get("DOCSBOT_EMBED_MODEL", d["embed_model"].default),
-            embed_dim=int(env.get("DOCSBOT_EMBED_DIM", d["embed_dim"].default)),
-            top_k=int(env.get("DOCSBOT_TOP_K", d["top_k"].default)),
+            llm_base_url=env.get("DOCSBOT_LLM_BASE_URL", str(cls.llm_base_url)),
+            chat_model=env.get("DOCSBOT_CHAT_MODEL", str(cls.chat_model)),
+            embed_model=env.get("DOCSBOT_EMBED_MODEL", str(cls.embed_model)),
+            embed_dim=int(env.get("DOCSBOT_EMBED_DIM", str(cls.embed_dim))),
+            top_k=int(env.get("DOCSBOT_TOP_K", str(cls.top_k))),
             allow_remote_llm=_bool(env.get("DOCSBOT_ALLOW_REMOTE_LLM", "false")),
             embed_base_url=env.get("DOCSBOT_EMBED_BASE_URL") or None,
             llm_api_key=env.get("DOCSBOT_LLM_API_KEY") or None,
-            llm_timeout=float(env.get("DOCSBOT_LLM_TIMEOUT", d["llm_timeout"].default)),
+            llm_timeout=float(env.get("DOCSBOT_LLM_TIMEOUT", str(cls.llm_timeout))),
         )

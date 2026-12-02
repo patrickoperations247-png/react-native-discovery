@@ -165,14 +165,17 @@ def set_document_groups(conn: psycopg.Connection, doc_id: int, groups: list[str]
 def replace_document(
     conn: psycopg.Connection,
     path: str,
+    *,
     title: str,
     sha256: str,
     allowed_groups: list[str],
     chunks: list[str],
     embeddings: list[list[float]],
 ) -> int:
+    if len(chunks) != len(embeddings):
+        raise ValueError(f"{len(chunks)} chunks but {len(embeddings)} embeddings")
     with conn.transaction():
-        doc_id = conn.execute(
+        row = conn.execute(
             """
             INSERT INTO documents (path, title, sha256, allowed_groups)
             VALUES (%s, %s, %s, %s)
@@ -182,13 +185,18 @@ def replace_document(
             RETURNING id
             """,
             (path, title, sha256, list(allowed_groups)),
-        ).fetchone()[0]
+        ).fetchone()
+        assert row is not None  # RETURNING always yields the row
+        doc_id = row[0]
         conn.execute("DELETE FROM chunks WHERE document_id = %s", (doc_id,))
         with conn.cursor() as cur:
             cur.executemany(
                 "INSERT INTO chunks (document_id, ordinal, content, embedding)"
                 " VALUES (%s, %s, %s, %s::vector)",
-                [(doc_id, i, c, _vec(e)) for i, (c, e) in enumerate(zip(chunks, embeddings))],
+                [
+                    (doc_id, i, c, _vec(e))
+                    for i, (c, e) in enumerate(zip(chunks, embeddings, strict=True))
+                ],
             )
     return doc_id
 
@@ -219,3 +227,11 @@ def log_question(
         "INSERT INTO audit_log (user_id, question, document_ids) VALUES (%s, %s, %s)",
         (user_id, question, list(document_ids)),
     )
+
+
+def purge_audit(conn: psycopg.Connection, *, older_than_days: int) -> int:
+    """Delete audit entries older than the retention period; returns how many."""
+    return conn.execute(
+        "DELETE FROM audit_log WHERE at < now() - make_interval(days => %s)",
+        (int(older_than_days),),
+    ).rowcount

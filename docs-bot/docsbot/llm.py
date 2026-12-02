@@ -7,10 +7,10 @@ network, so documents and questions cannot leave the company by mistake.
 import ipaddress
 import re
 import socket
-from typing import Callable
+from collections.abc import Callable
 from urllib.parse import urlparse
 
-import httpx
+import httpx2 as httpx
 
 
 class RemoteEndpointError(RuntimeError):
@@ -22,7 +22,7 @@ class LLMError(RuntimeError):
 
 
 def _system_resolve(host: str) -> list[str]:
-    return [info[4][0] for info in socket.getaddrinfo(host, None)]
+    return [str(info[4][0]) for info in socket.getaddrinfo(host, None)]
 
 
 def ensure_local_url(
@@ -69,6 +69,7 @@ class LocalLLM:
         base_url: str,
         chat_model: str,
         embed_model: str,
+        *,
         embed_base_url: str | None = None,
         api_key: str | None = None,
         allow_remote: bool = False,
@@ -114,13 +115,25 @@ class LocalLLM:
             raise LLMError(
                 f"Model server returned {response.status_code}: {response.text[:200]}"
             )
-        return response.json()
+        try:
+            return response.json()
+        except ValueError as exc:
+            raise LLMError("Model server sent an unexpected reply (not JSON)") from exc
 
     def embed(self, texts: list[str]) -> list[list[float]]:
         data = self._post(
             self._embed_client, "/embeddings", {"model": self.embed_model, "input": texts}
         )
-        return [row["embedding"] for row in sorted(data["data"], key=lambda r: r["index"])]
+        try:
+            rows = sorted(data["data"], key=lambda r: r["index"])
+            vectors = [row["embedding"] for row in rows]
+        except (KeyError, TypeError) as exc:
+            raise LLMError("Model server sent an unexpected reply to /embeddings") from exc
+        if len(vectors) != len(texts):
+            raise LLMError(
+                f"Model server returned {len(vectors)} embeddings for {len(texts)} texts"
+            )
+        return vectors
 
     def chat(self, messages: list[dict]) -> str:
         data = self._post(
@@ -128,5 +141,8 @@ class LocalLLM:
             "/chat/completions",
             {"model": self.chat_model, "messages": messages, "temperature": 0.1},
         )
-        content = data["choices"][0]["message"]["content"] or ""
+        try:
+            content = data["choices"][0]["message"]["content"] or ""
+        except (KeyError, IndexError, TypeError) as exc:
+            raise LLMError("Model server sent an unexpected reply to /chat/completions") from exc
         return _THINK.sub("", content).strip()  # reasoning models (Qwen3, R1) think aloud

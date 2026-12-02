@@ -27,6 +27,7 @@ def ingest_path(
     llm,
     root: Path,
     groups: list[str],
+    *,
     max_chars: int = 1200,
     overlap: int = 200,
     batch_size: int = 32,
@@ -64,7 +65,10 @@ def ingest_path(
             embeddings: list[list[float]] = []
             for i in range(0, len(chunks), batch_size):
                 embeddings.extend(llm.embed(chunks[i : i + batch_size]))
-            db.replace_document(conn, key, path.stem, sha, groups, chunks, embeddings)
+            db.replace_document(
+                conn, key, title=path.stem, sha256=sha, allowed_groups=groups,
+                chunks=chunks, embeddings=embeddings,
+            )
             if existing:
                 report.updated += 1
             else:

@@ -4,7 +4,7 @@ import argparse
 import os
 import sys
 from pathlib import Path
-from typing import Callable, Mapping
+from collections.abc import Callable, Mapping
 
 from docsbot import db
 from docsbot.config import Settings, resolve_env
@@ -27,6 +27,8 @@ def _parser() -> argparse.ArgumentParser:
     p = sub.add_parser("remove-user", help="revoke a user's access")
     p.add_argument("username")
     sub.add_parser("list-users", help="show users and their groups")
+    p = sub.add_parser("purge-audit", help="delete audit entries past a retention period")
+    p.add_argument("--older-than-days", type=int, required=True)
     p = sub.add_parser("ingest", help="index a file or folder (re-run to pick up changes)")
     p.add_argument("path", type=Path)
     p.add_argument("--groups", required=True, help="comma-separated groups allowed to see it")
@@ -68,9 +70,12 @@ def main(
                 print(f"No user named {args.username!r}")
                 return 1
             print(f"Removed {args.username}; their API key no longer works.")
+        elif args.command == "purge-audit":
+            removed = db.purge_audit(conn, older_than_days=args.older_than_days)
+            print(f"{removed} audit entries removed")
         elif args.command == "list-users":
-            for user in db.list_users(conn):
-                print(f"{user.username}\t{', '.join(user.groups)}")
+            for listed in db.list_users(conn):
+                print(f"{listed.username}\t{', '.join(listed.groups)}")
         elif args.command == "ingest":
             report = ingest_path(
                 conn, llm_factory(settings), args.path, _groups(args.groups), prune=args.prune
@@ -86,7 +91,8 @@ def main(
             if user is None:
                 print(f"No user named {args.username!r}")
                 return 1
-            result = answer_question(conn, llm_factory(settings), user, args.question, settings.top_k)
+            llm = llm_factory(settings)
+            result = answer_question(conn, llm, user, args.question, settings.top_k)
             print(result.text)
             for s in result.sources:
                 print(f"  [{s.number}] {s.title}")

@@ -77,9 +77,30 @@ def test_questions_are_audited(db):
 
 def test_init_schema_refuses_a_different_embedding_size(db):
     dbmod.init_schema(db, 64)  # same size: fine to repeat
-    with pytest.raises(ValueError, match="64.*1024"):
+    with pytest.raises(ValueError, match=r"64.*1024"):
         dbmod.init_schema(db, 1024)
 
 
 def test_connections_widen_vector_search_for_filtered_queries(db):
     assert db.execute("SHOW hnsw.ef_search").fetchone()[0] == "200"
+
+
+def test_chunks_and_embeddings_must_line_up(db):
+    with pytest.raises(ValueError, match="2 chunks but 1 embeddings"):
+        dbmod.replace_document(
+            db, "a.md", title="a", sha256="s", allowed_groups=["everyone"],
+            chunks=["one", "two"], embeddings=[[0.0] * 64],
+        )
+    assert db.execute("SELECT count(*) FROM documents").fetchone()[0] == 0
+
+
+def test_purge_audit_keeps_recent_entries(db):
+    dbmod.create_user(db, "ana", ["everyone"])
+    uid = db.execute("SELECT id FROM users").fetchone()[0]
+    db.execute(
+        "INSERT INTO audit_log (user_id, question, at) VALUES"
+        " (%s, 'old', now() - interval '400 days'), (%s, 'new', now())",
+        (uid, uid),
+    )
+    assert dbmod.purge_audit(db, older_than_days=365) == 1
+    assert [r[0] for r in db.execute("SELECT question FROM audit_log")] == ["new"]

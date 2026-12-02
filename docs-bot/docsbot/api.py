@@ -3,6 +3,7 @@
 from importlib.resources import files
 from typing import Annotated
 
+import psycopg
 from fastapi import Depends, FastAPI, Header, HTTPException
 from fastapi.responses import HTMLResponse
 from pydantic import BaseModel, StringConstraints
@@ -31,7 +32,9 @@ def create_app(settings: Settings, llm=None) -> FastAPI:
         finally:
             conn.close()
 
-    def current_user(authorization: str | None = Header(default=None), conn=Depends(get_conn)):
+    Conn = Annotated[psycopg.Connection, Depends(get_conn)]
+
+    def current_user(conn: Conn, authorization: Annotated[str | None, Header()] = None):
         scheme, _, key = (authorization or "").partition(" ")
         user = db.user_by_api_key(conn, key.strip()) if scheme.lower() == "bearer" else None
         if user is None:
@@ -47,7 +50,7 @@ def create_app(settings: Settings, llm=None) -> FastAPI:
         return {"status": "ok"}
 
     @app.post("/api/ask")
-    def ask(body: AskRequest, user=Depends(current_user), conn=Depends(get_conn)):
+    def ask(body: AskRequest, user: Annotated[db.User, Depends(current_user)], conn: Conn):
         try:
             result = answer_question(conn, llm, user, body.question, settings.top_k)
         except LLMError as exc:

@@ -67,3 +67,9 @@ def test_ingest_prune_flag_reports_removals(run, tmp_path):
     (tmp_path / "a.md").unlink()
     code, out = run("ingest", str(tmp_path), "--groups", "everyone", "--prune")
     assert code == 0 and "1 removed" in out
+
+
+def test_purge_audit_command(run, db):
+    db.execute("INSERT INTO audit_log (question, at) VALUES ('old', now() - interval '3 years')")
+    code, out = run("purge-audit", "--older-than-days", "730")
+    assert code == 0 and "1 audit entries removed" in out

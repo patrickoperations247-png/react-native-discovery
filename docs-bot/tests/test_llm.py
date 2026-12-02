@@ -1,6 +1,6 @@
 import json
 
-import httpx
+import httpx2 as httpx
 import pytest
 
 from docsbot.llm import LLMError, LocalLLM, RemoteEndpointError, ensure_local_url
@@ -158,3 +158,31 @@ def test_from_settings_applies_the_privacy_guard():
     LocalLLM.from_settings(
         Settings(database_url="x", llm_base_url="https://8.8.8.8/v1", allow_remote_llm=True)
     )
+
+
+@pytest.mark.parametrize(
+    "reply",
+    [
+        httpx.Response(200, text="<html>proxy login</html>"),
+        httpx.Response(200, json={"unexpected": True}),
+        httpx.Response(200, json={"choices": []}),
+    ],
+)
+def test_malformed_chat_reply_becomes_llm_error(reply):
+    llm = LocalLLM("http://localhost:8080/v1", "c", "e", transport=_mock(lambda r: reply))
+    with pytest.raises(LLMError, match="unexpected reply"):
+        llm.chat([{"role": "user", "content": "hi"}])
+
+
+def test_malformed_embedding_reply_becomes_llm_error():
+    reply = httpx.Response(200, json={"data": [{"index": 0}]})
+    llm = LocalLLM("http://localhost:8080/v1", "c", "e", transport=_mock(lambda r: reply))
+    with pytest.raises(LLMError, match="unexpected reply"):
+        llm.embed(["x"])
+
+
+def test_embedding_count_mismatch_becomes_llm_error():
+    reply = httpx.Response(200, json={"data": [{"index": 0, "embedding": [1.0]}]})
+    llm = LocalLLM("http://localhost:8080/v1", "c", "e", transport=_mock(lambda r: reply))
+    with pytest.raises(LLMError, match="2 texts"):
+        llm.embed(["a", "b"])
