@@ -1,0 +1,63 @@
+# Linux server option: database + Ollama + docsbot.
+# The database and model server sit on an internal network with no internet access.
+#   docker compose up -d
+#   docker compose exec app docsbot init-db
+#   docker compose exec app docsbot add-user maria --groups hr,everyone
+#   docker compose exec app docsbot ingest /documents/hr --groups hr
+name: docsbot
+
+services:
+  db:
+    image: pgvector/pgvector:pg16
+    environment:
+      POSTGRES_USER: docsbot
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?set POSTGRES_PASSWORD in .env}
+      POSTGRES_DB: docsbot
+    volumes:
+      - pgdata:/var/lib/postgresql/data
+    networks: [backend]
+    restart: unless-stopped
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U docsbot"]
+      interval: 5s
+      retries: 20
+
+  ollama:
+    image: ollama/ollama:0.5.7
+    volumes:
+      - ollama:/root/.ollama
+    networks: [backend]
+    restart: unless-stopped
+    # GPU: uncomment on hosts with the NVIDIA container toolkit
+    # deploy:
+    #   resources:
+    #     reservations:
+    #       devices: [{ driver: nvidia, count: all, capabilities: [gpu] }]
+
+  app:
+    build: .
+    env_file:
+      - path: docsbot.env
+        required: false
+    environment:
+      DOCSBOT_DATABASE_URL: postgresql://docsbot:${POSTGRES_PASSWORD}@db:5432/docsbot
+      DOCSBOT_LLM_BASE_URL: ${DOCSBOT_LLM_BASE_URL:-http://ollama:11434/v1}
+    volumes:
+      - ${DOCUMENTS_DIR:-./documents}:/documents:ro
+    ports:
+      - "${DOCSBOT_PORT:-8000}:8000"
+    networks: [backend, frontend]
+    depends_on:
+      db:
+        condition: service_healthy
+    restart: unless-stopped
+
+networks:
+  backend:
+    internal: true
+  frontend: {}
+
+volumes:
+  pgdata:
+  ollama:
+    name: docsbot-ollama
